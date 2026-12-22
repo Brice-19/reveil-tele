@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Réveil</title>
+<link rel="icon" href="icon.png">
+<style>
+:root{
+  --bg:#0a0f1f; --bg2:#1a2342; --card:#131b35; --line:#253058;
+  --text:#f3f5fb; --muted:#97a1c2; --dim:#5d6790;
+  --sun:#ffb347; --sun2:#ff6f61; --focus:#ffd166; --err:#ff8a80;
+}
+*{box-sizing:border-box}
+html{font-size:calc(100vw / 96)} /* 1rem = 20px en 1920x1080 */
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+  font-family:"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{border:0;cursor:pointer;background:var(--bg2);border-radius:1rem;transition:transform .12s,box-shadow .12s}
+.nav:focus{outline:none;box-shadow:0 0 0 .3rem var(--focus);transform:scale(1.05)}
+.num{font-variant-numeric:tabular-nums}
+
+.screen{position:fixed;top:0;left:0;right:0;bottom:0;display:none}
+.screen.on{display:block}
+
+/* ---------- Accueil ---------- */
+#home.on{display:flex;flex-direction:column}
+#home{padding:3rem 4rem;background:radial-gradient(ellipse at 85% -10%,#2a2350 0%,var(--bg) 55%)}
+.top{display:flex;justify-content:space-between;align-items:flex-end}
+.clock{font-size:8.5rem;font-weight:200;line-height:1;letter-spacing:-.02em}
+.date{font-size:2.2rem;color:var(--muted);margin-top:.6rem}
+.next{text-align:right}
+.next .lbl{font-size:1.6rem;color:var(--muted);text-transform:uppercase;letter-spacing:.15em}
+.next .big{font-size:3.4rem;color:var(--sun);font-weight:600;margin-top:.4rem}
+.next .sub{font-size:1.8rem;color:var(--muted);margin-top:.3rem}
+.cards{display:flex;margin-top:2.4rem}
+.card{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:1.6rem;padding:1.8rem 2.4rem}
+.card.alarm{flex:none;width:49rem}
+.card+.card{margin-left:2rem}
+.card h2{font-size:1.5rem;text-transform:uppercase;letter-spacing:.15em;color:var(--muted);margin:0 0 1.4rem;font-weight:600}
+.row{display:flex;align-items:center}
+.time{font-size:6.2rem;font-weight:300;padding:.1rem 1.4rem;min-width:11rem;border-radius:1.2rem;position:relative}
+.time.edit{color:var(--sun);box-shadow:0 0 0 .35rem var(--sun);transform:scale(1.05)}
+.time.edit:before,.time.edit:after{position:absolute;left:0;right:0;text-align:center;font-size:1.6rem;color:var(--sun)}
+.time.edit:before{content:"\25B2";top:-2.6rem}
+.time.edit:after{content:"\25BC";bottom:-2.6rem}
+.colon{font-size:5.6rem;margin:0 .6rem;color:var(--muted)}
+.pill{font-size:1.7rem;padding:1rem 1.8rem;border-radius:3rem;margin-left:auto;color:var(--muted)}
+.pill.sel{background:#1f4a3a;color:#7ff0bd}
+.days{margin-top:1.8rem}
+.day{width:5.6rem;height:4.2rem;border-radius:2.1rem;margin-right:.7rem;font-size:1.6rem;color:var(--muted)}
+.day.sel{background:var(--sun);color:#24140a;font-weight:700}
+.note{font-size:1.5rem;color:var(--dim);margin-top:1.2rem}
+.tone{font-size:2rem;margin-bottom:1.4rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tone .yt{display:inline-block;background:#e62117;color:#fff;font-size:1.2rem;font-weight:700;border-radius:.4rem;padding:.2rem .6rem;margin-right:.8rem;vertical-align:middle}
+.btn{font-size:1.7rem;padding:1rem 1.8rem;margin-right:1rem;white-space:nowrap}
+.opt{display:flex;align-items:center;margin-top:1.4rem}
+.opt .lbl{font-size:1.7rem;color:var(--muted);width:15rem}
+footer{margin-top:auto;display:flex;align-items:center}
+.cta{font-size:2.6rem;padding:1.2rem 3.6rem;white-space:nowrap;border-radius:4rem;font-weight:700;color:#24140a;
+  background:linear-gradient(90deg,var(--sun),var(--sun2))}
+.hint{margin-left:auto;color:var(--dim);font-size:1.5rem}
+
+/* ---------- Fenêtres ---------- */
+.overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(5,8,18,.88);display:none;
+  align-items:center;justify-content:center;z-index:20}
+.overlay.on{display:flex}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:2rem;padding:3rem 3.6rem;width:66rem}
+.panel h2{margin:0 0 1rem;font-size:2.6rem;font-weight:600}
+.panel p{font-size:1.7rem;color:var(--muted);margin:0 0 1.6rem}
+.panel .small{font-size:1.4rem;color:var(--dim);margin:1.6rem 0 0}
+#inLink{width:100%;font-size:2rem;padding:1.2rem 1.6rem;background:var(--bg2);border:2px solid var(--line);border-radius:1rem;outline:none}
+#inLink:focus{border-color:var(--focus)}
+.err{color:var(--err);font-size:1.6rem;min-height:2.2rem;margin:.8rem 0}
+#testScreen{height:24.75rem;background:#000;border-radius:1rem;margin-bottom:1.6rem}
+#testMsg{font-size:1.8rem;min-height:2.4rem;margin-bottom:1.6rem}
+
+/* Lecteur YouTube : une seule instance, déplacée selon l'écran */
+#ytWrap{position:fixed;overflow:hidden;background:#000}
+#ytWrap.hidden{left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:0}
+#ytWrap.test{z-index:30;border-radius:1rem}
+#ytWrap.ring{left:0;top:0;width:100%;height:100%;z-index:3}
+#ytWrap iframe{width:100%;height:100%;border:0}
+
+/* ---------- Nuit ---------- */
+#night{background:#000;z-index:2;cursor:none}
+#nightClock{position:absolute;font-size:4.4rem;font-weight:200;color:#262b3d;text-align:center;transition:opacity 2s}
+#nightClock .s{font-size:1.4rem;margin-top:.3rem}
+#nightHint{position:absolute;left:0;right:0;bottom:5rem;text-align:center;font-size:2rem;color:#6d7699;opacity:0;transition:opacity .4s}
+#nightHint.on{opacity:1}
+
+/* ---------- Sonnerie ---------- */
+#ring{z-index:4;background:transparent}
+#ring.novid{background:radial-gradient(ellipse at 50% 125%,#ff8a5c 0%,#6a2f5e 38%,#0a0f1f 72%)}
+.shade{position:absolute;top:0;left:0;right:0;bottom:0;background:linear-gradient(180deg,rgba(0,0,0,.35),rgba(0,0,0,.82))}
+#ring.novid .shade{background:linear-gradient(180deg,rgba(0,0,0,.05),rgba(0,0,0,.5))}
+.ringUI{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ringClock{font-size:17rem;font-weight:200;line-height:1;text-shadow:0 .4rem 3rem rgba(0,0,0,.6)}
+.ringMsg{font-size:2.8rem;color:#ffe2b8;margin:1rem 0 4rem}
+.ringUI .cta{margin:0 1.2rem}
+.ringUI .stop{background:var(--bg2);color:var(--text)}
+
+#toast{position:fixed;left:50%;bottom:4rem;transform:translateX(-50%);background:#232d52;color:var(--text);
+  font-size:1.8rem;padding:1.2rem 2.4rem;border-radius:3rem;opacity:0;transition:opacity .3s;z-index:100;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+
+<div id="home" class="screen on">
+  <div class="top">
+    <div>
+      <div id="clock" class="clock num">00:00</div>
+      <div id="date" class="date"></div>
+    </div>
+    <div class="next">
+      <div class="lbl">Prochain réveil</div>
+      <div id="nextBig" class="big num"></div>
+      <div id="nextSub" class="sub"></div>
+    </div>
+  </div>
+
+  <div class="cards">
+    <div class="card alarm">
+      <h2>Heure du réveil</h2>
+      <div class="row">
+        <button id="tH" class="nav time num">07</button><span class="colon">:</span><button id="tM" class="nav time num">00</button>
+        <button id="btnOn" class="nav pill">Activé</button>
+      </div>
+      <div id="days" class="row days"></div>
+      <div id="daysNote" class="note"></div>
+    </div>
+    <div class="card">
+      <h2>Sonnerie</h2>
+      <div id="toneTitle" class="tone"></div>
+      <div class="row">
+        <button id="btnLink" class="nav btn">Changer la sonnerie</button>
+        <button id="btnTest" class="nav btn">Tester</button>
+      </div>
+      <div class="opt"><span class="lbl">Répéter après</span><button id="btnSnooze" class="nav btn num">5 min</button></div>
+      <div class="opt"><span class="lbl">Son progressif</span><button id="btnFade" class="nav btn">Oui</button></div>
+    </div>
+  </div>
+
+  <footer>
+    <button id="btnNight" class="nav cta">Mode nuit</button>
+    <div class="hint">Flèches : naviguer · OK : choisir · Retour : quitter</div>
+  </footer>
+</div>
+
+<div id="night" class="screen">
+  <div id="nightClock" class="num"><div id="nightTime">00:00</div><div id="nightNext" class="s"></div></div>
+  <div id="nightHint"></div>
+</div>
+
+<div id="ring" class="screen">
+  <div class="shade"></div>
+  <div class="ringUI">
+    <div id="ringClock" class="ringClock num">07:00</div>
+    <div class="ringMsg">C'est l'heure de se lever !</div>
+    <div class="row">
+      <button id="btnSnoozeNow" class="nav cta">Répéter 5 min</button>
+      <button id="btnStop" class="nav cta stop">Arrêter</button>
+    </div>
+  </div>
+</div>
+
+<div id="ov-link" class="overlay">
+  <div class="panel">
+    <h2>Sonnerie YouTube</h2>
+    <p>Tape le lien d'une vidéo YouTube, ou juste son code de 11 caractères (ce qu'il y a après « v= » dans le lien).</p>
+    <input id="inLink" class="nav" type="text" autocomplete="off" spellcheck="false" placeholder="https://youtu.be/...">
+    <div id="linkErr" class="err"></div>
+    <div class="row">
+      <button id="linkOk" class="nav btn">Valider</button>
+      <button id="linkBeep" class="nav btn">Sonnerie intégrée</button>
+      <button id="linkCancel" class="nav btn">Annuler</button>
+    </div>
+    <p class="small">Exemples : youtu.be/dQw4w9WgXcQ · youtube.com/watch?v=dQw4w9WgXcQ · dQw4w9WgXcQ · un lien de playlist marche aussi.</p>
+  </div>
+</div>
+
+<div id="ov-test" class="overlay">
+  <div class="panel">
+    <h2>Test de la sonnerie</h2>
+    <div id="testScreen"></div>
+    <div id="testMsg"></div>
+    <button id="testStop" class="nav btn">Arrêter le test</button>
+  </div>
+</div>
+
+<div id="ytWrap" class="hidden"><div id="ytPlayer"></div></div>
+<div id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13 };
+  var BACK = [8, 27, 461, 10009, 166];
+  var DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+  var DAY_SHORT = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+  var DAY_LONG = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  var MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
+    'septembre', 'octobre', 'novembre', 'décembre'];
+  var STORE = 'reveil.v1';
+  var RING_MAX = 60 * 60000;   // la sonnerie s'arrête seule après 1 h
+  var FADE_TIME = 60000;       // montée du volume sur 1 min
+  var YT_TIMEOUT = 15000;      // sans lecture après 15 s : sonnerie de secours
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function hm(ts) { var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+
+  // ---------- Réglages ----------
+  function defaults() {
+    return { h: 7, m: 0, days: [1, 2, 3, 4, 5], enabled: true, tone: null,
+      snooze: 5, fade: true, lastFired: 0, snoozeUntil: 0 };
+  }
+  function param(name) {
+    var m = new RegExp('[?&]' + name + '=([^&#]*)').exec(location.search);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  function load() {
+    var d = defaults();
+    try {
+      var o = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (o) for (var k in d) if (o.hasOwnProperty(k)) d[k] = o[k];
+    } catch (e) {}
+    if (!d.tone) d.tone = parseYT(param('v'));
+    return d;
+  }
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} }
+
+  function parseYT(s) {
+    s = (s || '').trim();
+    if (!s) return null;
+    var v = /(?:[?&]v=|youtu\.be\/|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/.exec(s);
+    if (v) return { type: 'video', id: v[1], title: '' };
+    var l = /[?&]list=([A-Za-z0-9_-]{10,})/.exec(s);
+    if (l) return { type: 'list', id: l[1], title: '' };
+    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return { type: 'video', id: s, title: '' };
+    return null;
+  }
+  function toneUrl(t) {
+    return t.type === 'list' ? 'https://www.youtube.com/playlist?list=' + t.id : 'https://youtu.be/' + t.id;
+  }
+
+  var S = load();
+
+  // ---------- Calcul du prochain réveil ----------
+  function nextAlarm(from) {
+    var d = new Date(from);
+    for (var i = 0; i < 8; i++) {
+      var c = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, S.h, S.m, 0, 0);
+      if (c.getTime() > from && (!S.days.length || S.days.indexOf(c.getDay()) >= 0)) return c.getTime();
+    }
+    return null;
+  }
+  function dayLabel(ts) {
+    var a = new Date(); a.setHours(0, 0, 0, 0);
+    var b = new Date(ts); b.setHours(0, 0, 0, 0);
+    var diff = Math.round((b - a) / 86400000);
+    return diff === 0 ? "aujourd'hui" : diff === 1 ? 'demain' : DAY_LONG[b.getDay()];
+  }
+  function inLabel(ms) {
+    var min = Math.max(0, Math.ceil(ms / 60000));
+    var h = Math.floor(min / 60), m = min % 60;
+    return 'dans ' + (h ? h + ' h ' + pad(m) : m + ' min');
+  }
+  function daysSummary() {
+    var d = S.days.slice().sort().join(',');
+    if (d === '1,2,3,4,5') return 'Du lundi au vendredi';
+    if (d === '0,1,2,3,4,5,6') return 'Tous les jours';
+    if (d === '0,6') return 'Le week-end';
+    return DAY_ORDER.filter(function (x) { return S.days.indexOf(x) >= 0; })
+      .map(function (x) { return DAY_LONG[x]; }).join(', ');
+  }
+
+  // ---------- Affichage ----------
+  function buildDays() {
+    var box = $('days');
+    DAY_ORDER.forEach(function (d) {
+      var b = document.createElement('button');
+      b.className = 'nav day';
+      b.textContent = DAY_SHORT[d];
+      b.setAttribute('data-day', d);
+      b.onclick = function () {
+        var i = S.days.indexOf(d);
+        if (i >= 0) S.days.splice(i, 1); else S.days.push(d);
+        save(); render();
+      };
+      box.appendChild(b);
+    });
+  }
+  function toneLabel() {
+    if (!S.tone) return 'Sonnerie intégrée (bips)';
+    var name = S.tone.title || (S.tone.type === 'list' ? 'Playlist' : 'Vidéo') + ' · ' + S.tone.id;
+    return '<span class="yt">YouTube</span>' + escapeHtml(name);
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
+  }
+  function render() {
+    $('tH').textContent = pad(S.h);
+    $('tM').textContent = pad(S.m);
+    $('btnOn').textContent = S.enabled ? 'Activé' : 'Désactivé';
+    $('btnOn').classList.toggle('sel', S.enabled);
+    [].forEach.call(document.querySelectorAll('.day'), function (b) {
+      b.classList.toggle('sel', S.days.indexOf(+b.getAttribute('data-day')) >= 0);
+    });
+    $('daysNote').textContent = S.days.length ? daysSummary() : 'Aucun jour choisi : sonne une seule fois';
+    $('toneTitle').innerHTML = toneLabel();
+    $('btnSnooze').textContent = S.snooze + ' min';
+    $('btnFade').textContent = S.fade ? 'Oui' : 'Non';
+    $('btnSnoozeNow').textContent = 'Répéter ' + S.snooze + ' min';
+    updateNext(Date.now());
+  }
+  function updateNext(now) {
+    var big, sub, night;
+    if (S.snoozeUntil) {
+      big = 'Répétition à ' + hm(S.snoozeUntil);
+      sub = inLabel(S.snoozeUntil - now);
+      night = 'répétition ' + hm(S.snoozeUntil);
+    } else if (S.enabled) {
+      var t = nextAlarm(now);
+      big = dayLabel(t).replace(/^./, function (c) { return c.toUpperCase(); }) + ' à ' + hm(t);
+      sub = inLabel(t - now);
+      night = 'réveil ' + hm(t);
+    } else {
+      big = 'Désactivé';
+      sub = 'Active-le pour qu\'il sonne';
+      night = 'réveil désactivé';
+    }
+    $('nextBig').textContent = big;
+    $('nextSub').textContent = sub;
+    $('nightNext').textContent = night;
+  }
+  function updateClocks(now) {
+    var d = new Date(now), t = hm(now);
+    $('clock').textContent = t;
+    $('date').textContent = DAY_LONG[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()];
+    $('nightTime').textContent = t;
+    $('ringClock').textContent = t;
+    updateNext(now);
+  }
+
+  var toastTimer = null;
+  function toast(msg, ms) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('on'); }, ms || 3500);
+  }
+
+  // ---------- Écrans et navigation à la télécommande ----------
+  var screen = 'home', overlay = null, editing = null;
+
+  function show(name) {
+    ['home', 'night', 'ring'].forEach(function (n) { $(n).classList.toggle('on', n === name); });
+    screen = name;
+  }
+  function visible(el) { return el.getClientRects().length > 0; }
+  function focusables() {
+    var root = overlay ? $('ov-' + overlay) : $(screen);
+    return [].filter.call(root.querySelectorAll('.nav'), visible);
+  }
+  function move(dir, from) {
+    var list = focusables();
+    var cur = from || document.activeElement;
+    if (list.indexOf(cur) < 0) { if (list[0]) list[0].focus(); return; }
+    var a = cur.getBoundingClientRect();
+    var ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    var best = null, bestScore = Infinity;
+    list.forEach(function (el) {
+      if (el === cur) return;
+      var b = el.getBoundingClientRect();
+      var dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay;
+      var main, side;
+      if (dir === 'left') { main = -dx; side = dy; }
+      else if (dir === 'right') { main = dx; side = dy; }
+      else if (dir === 'up') { main = -dy; side = dx; }
+      else { main = dy; side = dx; }
+      if (main <= 4) return;
+      var score = main + Math.abs(side) * 2.5;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (best) best.focus();
+  }
+
+  // Réglage de l'heure : OK pour modifier, haut/bas pour changer, chiffres acceptés
+  var digitBuf = '', digitAt = 0;
+  function startEdit(field) {
+    stopEdit();
+    editing = field;
+    var el = field === 'h' ? $('tH') : $('tM');
+    el.classList.add('edit');
+    el.focus();
+  }
+  function stopEdit() {
+    if (!editing) return;
+    $('tH').classList.remove('edit');
+    $('tM').classList.remove('edit');
+    editing = null;
+    save(); render();
+  }
+  function bump(field, delta) {
+    if (field === 'h') S.h = (S.h + delta + 24) % 24;
+    else S.m = (S.m + delta + 60) % 60;
+    render();
+  }
+  function digit(field, n) {
+    var now = Date.now();
+    digitBuf = (now - digitAt < 1500 && digitBuf.length === 1) ? digitBuf + n : String(n);
+    digitAt = now;
+    var v = parseInt(digitBuf, 10), max = field === 'h' ? 23 : 59;
+    if (v > max) { digitBuf = String(n); v = n; }
+    if (field === 'h') S.h = v; else S.m = v;
+    save(); render();
+    if (digitBuf.length === 2) {
+      digitBuf = '';
+      if (field === 'h') { if (editing) startEdit('m'); else $('tM').focus(); }
+    }
+  }
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.keyCode, a = document.activeElement;
+    unlockAudio();
+
+    if (a && a.tagName === 'INPUT') {
+      if (k === KEY.UP || k === KEY.DOWN) { e.preventDefault(); a.blur(); move(k === KEY.UP ? 'up' : 'down', a); }
+      else if (k === KEY.OK) { e.preventDefault(); validateLink(); }
+      else if (k === 27 || k === 461 || k === 10009) { e.preventDefault(); closeOverlay(); }
+      return;
+    }
+
+    var isDigit = (k >= 48 && k <= 57) || (k >= 96 && k <= 105);
+    var n = isDigit ? (k >= 96 ? k - 96 : k - 48) : -1;
+
+    if (screen === 'night') { e.preventDefault(); nightKey(k); return; }
+
+    if (editing) {
+      e.preventDefault();
+      if (k === KEY.UP) bump(editing, 1);
+      else if (k === KEY.DOWN) bump(editing, -1);
+      else if (k === KEY.LEFT || k === KEY.RIGHT) startEdit(editing === 'h' ? 'm' : 'h');
+      else if (isDigit) digit(editing, n);
+      else if (k === KEY.OK || BACK.indexOf(k) >= 0) stopEdit();
+      return;
+    }
+
+    if (isDigit && (a === $('tH') || a === $('tM'))) { e.preventDefault(); digit(a === $('tH') ? 'h' : 'm', n); return; }
+
+    if (k === KEY.LEFT) { e.preventDefault(); move('left'); }
+    else if (k === KEY.RIGHT) { e.preventDefault(); move('right'); }
+    else if (k === KEY.UP) { e.preventDefault(); move('up'); }
+    else if (k === KEY.DOWN) { e.preventDefault(); move('down'); }
+    else if (k === KEY.OK) {
+      e.preventDefault();
+      if (focusables().indexOf(a) >= 0) a.click(); else move('down');
+    }
+    else if (BACK.indexOf(k) >= 0) { e.preventDefault(); goBack(); }
+  });
+
+  function goBack() {
+    if (overlay) { closeOverlay(); return; }
+    if (screen === 'home') { try { window.close(); } catch (e) {} }
+  }
+  function focusDefault() {
+    if (screen === 'home') $('btnNight').focus();
+    else if (screen === 'ring') $('btnSnoozeNow').focus();
+  }
+
+  // ---------- Fenêtre « Changer la sonnerie » ----------
+  function openOverlay(name) {
+    overlay = name;
+    $('ov-' + name).classList.add('on');
+  }
+  function closeOverlay(silent) {
+    if (!overlay) return;
+    var was = overlay;
+    $('ov-' + overlay).classList.remove('on');
+    overlay = null;
+    if (was === 'test') stopSound();
+    if (!silent) (was === 'test' ? $('btnTest') : $('btnLink')).focus();
+  }
+  function openLink() {
+    openOverlay('link');
+    $('inLink').value = S.tone ? toneUrl(S.tone) : '';
+    $('linkErr').textContent = '';
+    setTimeout(function () { $('inLink').focus(); }, 60);
+  }
+  function validateLink() {
+    var t = parseYT($('inLink').value);
+    if (!t) { $('linkErr').textContent = 'Lien non reconnu. Vérifie qu\'il vient bien de YouTube.'; $('inLink').focus(); return; }
+    S.tone = t; save(); render();
+    closeOverlay(true);
+    $('btnTest').focus();
+    toast('Sonnerie enregistrée. Fais un test !');
+  }
+
+  // ---------- Son : lecteur YouTube + sonnerie de secours ----------
+  var yt = null, ytReady = false, ytState = -2, ytPending = null, ytFail = null, ytOk = null, ytTimer = null;
+  var soundMode = null, fadeTimer = null, fadeStart = 0;
+
+  window.onYouTubeIframeAPIReady = function () {};
+  function apiLoaded() { return !!(window.YT && window.YT.Player); }
+
+  function setYTMode(mode) {
+    var w = $('ytWrap');
+    w.className = mode;
+    w.style.left = w.style.top = w.style.width = w.style.height = '';
+    if (mode === 'test') {
+      var r = $('testScreen').getBoundingClientRect();
+      w.style.left = r.left + 'px'; w.style.top = r.top + 'px';
+      w.style.width = r.width + 'px'; w.style.height = r.height + 'px';
+    }
+  }
+  function withPlayer(cb) {
+    if (yt && ytReady) { cb(); return; }
+    ytPending = cb;
+    if (yt) return;
+    yt = new YT.Player('ytPlayer', {
+      width: '100%', height: '100%',
+      playerVars: { autoplay: 0, controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, playsinline: 1 },
+      events: {
+        onReady: function () { ytReady = true; var c = ytPending; ytPending = null; if (c) c(); },
+        onStateChange: function (e) {
+          ytState = e.data;
+          if (e.data === 1) {
+            clearTimeout(ytTimer);
+            if (ytOk) { var c = ytOk; ytOk = null; c(); }
+          } else if (e.data === 0 && soundMode === 'yt') {
+            if (S.tone && S.tone.type === 'list') yt.playVideoAt(0);
+            else { yt.seekTo(0, true); yt.playVideo(); }
+          }
+        },
+        onError: function (e) { failYT(e.data); }
+      }
+    });
+  }
+  function playYT(tone, mode, vol, onOk, onFail) {
+    ytOk = onOk; ytFail = onFail; soundMode = 'yt'; ytState = -1;
+    setYTMode(mode);
+    clearTimeout(ytTimer);
+    ytTimer = setTimeout(function () { if (ytState !== 1) failYT('timeout'); }, YT_TIMEOUT);
+    withPlayer(function () {
+      yt.unMute();
+      yt.setVolume(vol);
+      if (tone.type === 'list') yt.loadPlaylist({ list: tone.id, listType: 'playlist', index: 0 });
+      else yt.loadVideoById(tone.id);
+    });
+  }
+  function failYT(code) {
+    clearTimeout(ytTimer);
+    var c = ytFail; ytFail = null; ytOk = null;
+    try { if (yt && ytReady) yt.stopVideo(); } catch (e) {}
+    setYTMode('hidden');
+    soundMode = null;
+    if (c) c(code);
+  }
+
+  var beep = null, audioUnlocked = false;
+  function makeBeepUrl() {
+    var sr = 22050, n = Math.floor(sr * 2), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+    function w(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
+    w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+    w(36, 'data'); v.setUint32(40, n * 2, true);
+    for (var i = 0; i < n; i++) {
+      var t = i / sr, k = Math.floor(t / 0.25), tt = t % 0.25, s = 0;
+      if (k < 4 && tt < 0.15) {
+        var env = Math.min(1, tt / 0.01) * Math.min(1, (0.15 - tt) / 0.02);
+        var f = k % 2 ? 1046.5 : 880;
+        s = env * 0.55 * (Math.sin(2 * Math.PI * f * t) + 0.3 * Math.sin(4 * Math.PI * f * t));
+      }
+      v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true);
+    }
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+  }
+  function getBeep() {
+    if (!beep) { beep = new Audio(makeBeepUrl()); beep.loop = true; }
+    return beep;
+  }
+  // Le navigateur n'autorise le son qu'après une touche : on « déverrouille » l'audio dès la première.
+  function unlockAudio() {
+    if (audioUnlocked) return;
+    audioUnlocked = true;
+    try {
+      var a = getBeep();
+      a.volume = 0;
+      var p = a.play();
+      var done = function () { if (soundMode !== 'beep') { a.pause(); a.currentTime = 0; } };
+      if (p && p.then) p.then(done, function () { audioUnlocked = false; }); else done();
+    } catch (e) { audioUnlocked = false; }
+  }
+  function playBeep(vol) {
+    soundMode = 'beep';
+    var a = getBeep();
+    a.currentTime = 0;
+    a.volume = vol / 100;
+    var p = a.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+  function setVolume(v) {
+    if (soundMode === 'yt' && yt && ytReady) { try { yt.setVolume(v); } catch (e) {} }
+    else if (soundMode === 'beep') getBeep().volume = v / 100;
+  }
+  function startFade() {
+    clearInterval(fadeTimer);
+    fadeStart = Date.now();
+    if (!S.fade) { setVolume(100); return; }
+    fadeTimer = setInterval(function () {
+      var p = Math.min(1, (Date.now() - fadeStart) / FADE_TIME);
+      setVolume(Math.round(15 + 85 * p));
+      if (p >= 1) clearInterval(fadeTimer);
+    }, 1000);
+  }
+  function stopSound() {
+    clearInterval(fadeTimer);
+    clearTimeout(ytTimer);
+    ytOk = ytFail = null;
+    try { if (yt && ytReady) yt.stopVideo(); } catch (e) {}
+    setYTMode('hidden');
+    if (beep) { beep.pause(); beep.currentTime = 0; }
+    soundMode = null;
+  }
+  function ringSound() {
+    var vol = S.fade ? 15 : 100;
+    $('ring').classList.add('novid');
+    if (S.tone && apiLoaded()) {
+      playYT(S.tone, 'ring', vol, function () { $('ring').classList.remove('novid'); },
+        function () { $('ring').classList.add('novid'); playBeep(vol); startFade(); });
+    } else {
+      playBeep(vol);
+    }
+    startFade();
+  }
+
+  // ---------- Test ----------
+  var YT_ERRORS = {
+    2: 'Lien invalide.',
+    5: 'Cette vidéo ne peut pas être lue sur la télé.',
+    100: 'Vidéo introuvable ou privée.',
+    101: 'Le propriétaire de cette vidéo interdit sa lecture hors de YouTube. Choisis-en une autre.',
+    150: 'Le propriétaire de cette vidéo interdit sa lecture hors de YouTube. Choisis-en une autre.',
+    timeout: 'La vidéo ne démarre pas (connexion Internet ?). La sonnerie de secours sonnera à la place.'
+  };
+  function openTest() {
+    openOverlay('test');
+    $('testStop').focus();
+    if (!S.tone) {
+      $('testMsg').textContent = 'Sonnerie intégrée.';
+      playBeep(80);
+      return;
+    }
+    if (!apiLoaded()) {
+      $('testMsg').textContent = 'YouTube ne répond pas (connexion Internet ?).';
+      return;
+    }
+    $('testMsg').textContent = 'Chargement…';
+    playYT(S.tone, 'test', 80, function () {
+      var d = yt.getVideoData ? yt.getVideoData() : null;
+      if (d && d.title && S.tone) { S.tone.title = d.title; save(); render(); }
+      $('testMsg').textContent = 'Ça marche ! C\'est cette sonnerie qui te réveillera.';
+    }, function (code) {
+      $('testMsg').textContent = YT_ERRORS[code] || ('Lecture impossible (erreur ' + code + ').');
+    });
+  }
+
+  // ---------- Mode nuit ----------
+  var hintTimer = null, hintOn = false;
+  function enterNight() {
+    if (!S.enabled && !S.snoozeUntil) { toast('Le réveil est désactivé : active-le d\'abord.'); return; }
+    show('night');
+    placeNightClock();
+    nightHint();
+  }
+  function nightHint() {
+    var next = S.enabled ? nextAlarm(Date.now()) : null;
+    var t = S.snoozeUntil ? 'Répétition à ' + hm(S.snoozeUntil) : next ? 'Réveil à ' + hm(next) : 'Réveil désactivé';
+    $('nightHint').textContent = t + ' · OK pour quitter le mode nuit';
+    $('nightHint').classList.add('on');
+    hintOn = true;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(function () { $('nightHint').classList.remove('on'); hintOn = false; }, 6000);
+  }
+  function nightKey(k) {
+    if (hintOn && k === KEY.OK) {
+      $('nightHint').classList.remove('on'); hintOn = false;
+      if (S.snoozeUntil) { S.snoozeUntil = 0; save(); toast('Répétition annulée'); }
+      show('home'); render(); focusDefault();
+      return;
+    }
+    nightHint();
+  }
+  // L'heure se déplace doucement pour ne pas marquer l'écran
+  function placeNightClock() {
+    var c = $('nightClock');
+    c.style.left = (10 + Math.random() * 65) + '%';
+    c.style.top = (10 + Math.random() * 65) + '%';
+  }
+
+  // ---------- Sonnerie ----------
+  var ringStart = 0;
+  function ring(now) {
+    stopEdit();
+    closeOverlay(true);
+    stopSound();
+    ringStart = now;
+    show('ring');
+    render();
+    $('btnSnoozeNow').focus();
+    ringSound();
+  }
+  function snoozeNow() {
+    stopSound();
+    S.snoozeUntil = Date.now() + S.snooze * 60000;
+    save();
+    show('night'); placeNightClock(); nightHint();
+  }
+  function stopRing(msg) {
+    stopSound();
+    S.snoozeUntil = 0; save();
+    show('home'); render(); focusDefault();
+    toast(msg || 'Bonne journée !');
+  }
+
+  // ---------- Horloge ----------
+  var lastCheck = Math.max(Date.now() - 3 * 60000, (S.lastFired || 0) + 1);
+  var lastMinute = -1;
+  function tick() {
+    var now = Date.now();
+    updateClocks(now);
+    var minute = Math.floor(now / 60000);
+    if (minute !== lastMinute) { lastMinute = minute; if (screen === 'night') placeNightClock(); }
+
+    if (screen === 'ring') {
+      if (now - ringStart > RING_MAX) stopRing('Sonnerie arrêtée après 1 h');
+    } else if (S.snoozeUntil && now >= S.snoozeUntil) {
+      S.snoozeUntil = 0; save();
+      ring(now);
+    } else if (S.enabled) {
+      var t = nextAlarm(lastCheck);
+      if (t && t <= now) {
+        S.lastFired = t;
+        if (!S.days.length) S.enabled = false;
+        save();
+        ring(now);
+      }
+    }
+    lastCheck = now;
+  }
+
+  // ---------- Branchements ----------
+  $('tH').onclick = function () { startEdit('h'); };
+  $('tM').onclick = function () { startEdit('m'); };
+  $('btnOn').onclick = function () { S.enabled = !S.enabled; save(); render(); };
+  $('btnLink').onclick = openLink;
+  $('btnTest').onclick = openTest;
+  $('btnSnooze').onclick = function () { S.snooze = S.snooze >= 15 ? 5 : S.snooze + 5; save(); render(); };
+  $('btnFade').onclick = function () { S.fade = !S.fade; save(); render(); };
+  $('btnNight').onclick = enterNight;
+  $('linkOk').onclick = validateLink;
+  $('linkBeep').onclick = function () { S.tone = null; save(); render(); closeOverlay(); toast('Sonnerie intégrée choisie'); };
+  $('linkCancel').onclick = function () { closeOverlay(); };
+  $('testStop').onclick = function () { closeOverlay(); };
+  $('btnSnoozeNow').onclick = snoozeNow;
+  $('btnStop').onclick = function () { stopRing(); };
+  $('night').onclick = function () { nightKey(hintOn ? KEY.OK : 0); };
+  window.addEventListener('resize', function () { if ($('ytWrap').className === 'test') setYTMode('test'); });
+
+  buildDays();
+  render();
+  focusDefault();
+  tick();
+  setInterval(tick, 1000);
+
+  // Aperçu des écrans pour le développement : index.html#preview=ring|night|link|test
+  var pv = /preview=(\w+)/.exec(location.hash);
+  if (pv) {
+    if (pv[1] === 'ring') { ringStart = Date.now(); show('ring'); $('ring').classList.add('novid'); focusDefault(); }
+    else if (pv[1] === 'night') { show('night'); placeNightClock(); nightHint(); }
+    else if (pv[1] === 'link') openLink();
+    else if (pv[1] === 'test') { openOverlay('test'); $('testMsg').textContent = "Ça marche ! C'est cette sonnerie qui te réveillera."; $('testStop').focus(); }
+  }
+
+  var s = document.createElement('script');
+  s.src = 'https://www.youtube.com/iframe_api';
+  document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>
