@@ -212,7 +212,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   var STORE = 'reveil.v2';
   var DEFAULT_TONE = { type: 'video', id: '2I-42VEiX8A', title: "Alarme Incendie - Le SON de l'Alarme Incendie" };
   var RING_MAX = 60 * 60000;   // la sonnerie s'arrête seule après 1 h
-  var FADE_TIME = 60000;       // montée du volume sur 1 min
+  var FADE_TIME = 30000;       // montée du volume sur 30 s
   var YT_TIMEOUT = 15000;      // sans lecture après 15 s : sonnerie de secours
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -248,14 +248,24 @@ footer{margin-top:auto;display:flex;align-items:center}
     s = (s || '').trim();
     if (!s) return null;
     var v = /(?:[?&]v=|youtu\.be\/|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/.exec(s);
-    if (v) return { type: 'video', id: v[1], title: '' };
+    if (v) return { type: 'video', id: v[1], title: '', start: parseStart(s) };
     var l = /[?&]list=([A-Za-z0-9_-]{10,})/.exec(s);
     if (l) return { type: 'list', id: l[1], title: '' };
-    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return { type: 'video', id: s, title: '' };
+    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return { type: 'video', id: s, title: '', start: 0 };
     return null;
   }
+  // Début de la vidéo : t=7, t=7s, t=1m5s ou start=7 dans le lien
+  function parseStart(s) {
+    var m = /[?&#](?:t|start)=([0-9hms]+)/.exec(s);
+    if (!m) return 0;
+    if (/^\d+s?$/.test(m[1])) return parseInt(m[1], 10);
+    var t = 0, r = /(\d+)([hms])/g, x;
+    while ((x = r.exec(m[1]))) t += +x[1] * (x[2] === 'h' ? 3600 : x[2] === 'm' ? 60 : 1);
+    return t;
+  }
   function toneUrl(t) {
-    return t.type === 'list' ? 'https://www.youtube.com/playlist?list=' + t.id : 'https://youtu.be/' + t.id;
+    if (t.type === 'list') return 'https://www.youtube.com/playlist?list=' + t.id;
+    return 'https://youtu.be/' + t.id + (t.start ? '?t=' + t.start : '');
   }
 
   var S = load();
@@ -507,6 +517,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     var t = parseYT($('inLink').value);
     if (!t) { $('linkErr').textContent = 'Lien non reconnu. Vérifie qu\'il vient bien de YouTube.'; $('inLink').focus(); return; }
     S.tone = t; save(); render();
+    cueTone(t);
     closeOverlay(true);
     $('btnTest').focus();
     toast('Sonnerie enregistrée. Fais un test !');
@@ -516,8 +527,23 @@ footer{margin-top:auto;display:flex;align-items:center}
   var yt = null, ytReady = false, ytState = -2, ytPending = null, ytFail = null, ytOk = null, ytTimer = null, muteTimer = null;
   var soundMode = null, fadeTimer = null, fadeStart = 0;
 
-  window.onYouTubeIframeAPIReady = function () {};
+  // Le lecteur est préparé dès l'ouverture : la sonnerie démarre ensuite tout de suite.
+  window.onYouTubeIframeAPIReady = function () { cueTone(S.tone); };
   function apiLoaded() { return !!(window.YT && window.YT.Player); }
+
+  var cuedKey = '';
+  function toneKey(t) { return t.type + ':' + t.id + ':' + (t.start || 0); }
+  function cueTone(tone) {
+    if (!tone || !apiLoaded()) return;
+    withPlayer(function () {
+      if (soundMode === 'yt') return;
+      try {
+        if (tone.type === 'list') yt.cuePlaylist({ list: tone.id, listType: 'playlist', index: 0 });
+        else yt.cueVideoById({ videoId: tone.id, startSeconds: tone.start || 0 });
+        cuedKey = toneKey(tone);
+      } catch (e) {}
+    });
+  }
 
   function setYTMode(mode) {
     var w = $('ytWrap');
@@ -553,7 +579,7 @@ footer{margin-top:auto;display:flex;align-items:center}
             }, 1500);
           } else if (e.data === 0 && soundMode === 'yt') {
             if (S.tone && S.tone.type === 'list') yt.playVideoAt(0);
-            else { yt.seekTo(0, true); yt.playVideo(); }
+            else { yt.seekTo(S.tone.start || 0, true); yt.playVideo(); }
           }
         },
         onError: function (e) { failYT(e.data); }
@@ -568,8 +594,10 @@ footer{margin-top:auto;display:flex;align-items:center}
     withPlayer(function () {
       yt.unMute();
       yt.setVolume(vol);
-      if (tone.type === 'list') yt.loadPlaylist({ list: tone.id, listType: 'playlist', index: 0 });
-      else yt.loadVideoById(tone.id);
+      if (cuedKey === toneKey(tone)) yt.playVideo();
+      else if (tone.type === 'list') yt.loadPlaylist({ list: tone.id, listType: 'playlist', index: 0 });
+      else yt.loadVideoById({ videoId: tone.id, startSeconds: tone.start || 0 });
+      cuedKey = '';
     });
   }
   function failYT(code) {
@@ -579,6 +607,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     try { if (yt && ytReady) yt.stopVideo(); } catch (e) {}
     setYTMode('hidden');
     soundMode = null;
+    cueTone(S.tone);
     if (c) c(code);
   }
 
@@ -681,7 +710,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     if (!S.fade) { setVolume(100); return; }
     fadeTimer = setInterval(function () {
       var p = Math.min(1, (Date.now() - fadeStart) / FADE_TIME);
-      setVolume(Math.round(15 + 85 * p));
+      setVolume(Math.round(35 + 65 * p));
       if (p >= 1) clearInterval(fadeTimer);
     }, 1000);
   }
@@ -695,9 +724,10 @@ footer{margin-top:auto;display:flex;align-items:center}
     setYTMode('hidden');
     if (beep) { beep.pause(); beep.currentTime = 0; }
     soundMode = null;
+    cueTone(S.tone);
   }
   function ringSound() {
-    var vol = S.fade ? 15 : 100;
+    var vol = S.fade ? 35 : 100;
     $('ring').classList.add('novid');
     if (S.tone && apiLoaded()) {
       playYT(S.tone, 'ring', vol, function () { $('ring').classList.remove('novid'); },
