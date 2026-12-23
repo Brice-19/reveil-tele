@@ -61,6 +61,19 @@ footer{margin-top:auto;display:flex;align-items:center}
   background:linear-gradient(90deg,var(--sun),var(--sun2))}
 .hint{margin-left:auto;color:var(--dim);font-size:1.5rem}
 
+/* Mode PC : le réveil est réglé depuis le téléphone, la télé ne fait que sonner */
+.pconly{display:none}
+.pcmode .local{display:none}
+.pcmode .pconly{display:block}
+.pcmode .cards .pconly{display:flex}
+.pccard{align-items:center}
+.qr{width:22rem;height:22rem;background:#fff;border-radius:1.2rem;padding:1.2rem;flex:none}
+.qr svg,.qr img{width:100%;height:100%;display:block;image-rendering:pixelated}
+.pctext{margin-left:3.4rem}
+.pctext p{font-size:1.9rem;color:var(--muted);margin:0 0 1rem}
+.pctext .small{font-size:1.5rem;color:var(--dim);margin:1rem 0 2.2rem}
+.pcurl{font-size:3.4rem;font-weight:600;color:var(--sun)}
+
 /* ---------- Fenêtres ---------- */
 .overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(5,8,18,.88);display:none;
   align-items:center;justify-content:center;z-index:20}
@@ -114,15 +127,30 @@ footer{margin-top:auto;display:flex;align-items:center}
       <div id="clock" class="clock num">00:00</div>
       <div id="date" class="date"></div>
     </div>
-    <div class="next">
+    <div class="next local">
       <div class="lbl">Prochain réveil</div>
       <div id="nextBig" class="big num"></div>
       <div id="nextSub" class="sub"></div>
     </div>
+    <div class="next pconly">
+      <div class="lbl">Réveil</div>
+      <div class="big">Géré par ton PC</div>
+      <div class="sub">Il sonne même si tu regardes autre chose</div>
+    </div>
   </div>
 
   <div class="cards">
-    <div class="card alarm">
+    <div class="card pccard pconly">
+      <div id="qr" class="qr"></div>
+      <div class="pctext">
+        <h2>Régler le réveil</h2>
+        <p>Avec ton téléphone, scanne ce code ou ouvre :</p>
+        <div id="pcUrl" class="pcurl num"></div>
+        <p class="small">Le téléphone doit être sur le même Wi-Fi que le PC.</p>
+        <button id="btnTestPc" class="nav btn">Tester la sonnerie</button>
+      </div>
+    </div>
+    <div class="card alarm local">
       <h2>Heure du réveil</h2>
       <div class="row">
         <button id="tH" class="nav time num">07</button><span class="colon">:</span><button id="tM" class="nav time num">00</button>
@@ -131,7 +159,7 @@ footer{margin-top:auto;display:flex;align-items:center}
       <div id="days" class="row days"></div>
       <div id="daysNote" class="note"></div>
     </div>
-    <div class="card">
+    <div class="card local">
       <h2>Sonnerie</h2>
       <div id="toneTitle" class="tone"></div>
       <div class="row">
@@ -144,7 +172,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   </div>
 
   <footer>
-    <button id="btnNight" class="nav cta">Mode nuit</button>
+    <button id="btnNight" class="nav cta local">Mode nuit</button>
     <div class="hint">Flèches : naviguer · OK : choisir · Retour : quitter</div>
   </footer>
 </div>
@@ -221,7 +249,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   // ---------- Réglages ----------
   function defaults() {
     return { h: 7, m: 0, days: [1, 2, 3, 4, 5], enabled: true, tone: DEFAULT_TONE,
-      snooze: 5, fade: true, lastFired: 0, snoozeUntil: 0 };
+      snooze: 5, fade: true, lastFired: 0, snoozeUntil: 0, pc: '', lastRing: 0 };
   }
   function param(name) {
     var m = new RegExp('[?&]' + name + '=([^&#]*)').exec(location.search);
@@ -238,8 +266,17 @@ footer{margin-top:auto;display:flex;align-items:center}
       }
       if (o) for (var k in d) if (o.hasOwnProperty(k)) d[k] = o[k];
     } catch (e) {}
-    var q = parseYT(param('v'));
-    if (q) d.tone = q;
+    // Réglages envoyés par le PC dans l'adresse de l'appli
+    var v = param('v');
+    if (v === 'beep') d.tone = null;
+    else {
+      var q = parseYT(v);
+      if (q && !(d.tone && d.tone.id === q.id && (d.tone.start || 0) === (q.start || 0))) d.tone = q;
+    }
+    if (param('pc')) d.pc = param('pc');
+    var sz = +param('sz');
+    if (sz === 5 || sz === 10 || sz === 15) d.snooze = sz;
+    if (param('fade')) d.fade = param('fade') === '1';
     return d;
   }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} }
@@ -490,7 +527,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     if (screen === 'home') { try { window.close(); } catch (e) {} }
   }
   function focusDefault() {
-    if (screen === 'home') $('btnNight').focus();
+    if (screen === 'home') (S.pc ? $('btnTestPc') : $('btnNight')).focus();
     else if (screen === 'ring') $('btnSnoozeNow').focus();
   }
 
@@ -723,10 +760,15 @@ footer{margin-top:auto;display:flex;align-items:center}
     try { if (yt && ytReady) yt.stopVideo(); } catch (e) {}
     setYTMode('hidden');
     if (beep) { beep.pause(); beep.currentTime = 0; }
+    clearTimeout(soundRetry);
     soundMode = null;
     cueTone(S.tone);
   }
+  var soundRetry = null;
   function ringSound() {
+    clearTimeout(soundRetry);
+    // Ouverte par le PC, l'appli vient de démarrer : on laisse quelques secondes à YouTube pour se charger.
+    if (S.tone && !apiLoaded() && Date.now() - ringStart < 8000) { soundRetry = setTimeout(ringSound, 300); return; }
     var vol = S.fade ? 35 : 100;
     $('ring').classList.add('novid');
     if (S.tone && apiLoaded()) {
@@ -851,7 +893,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     } else if (S.snoozeUntil && now >= S.snoozeUntil) {
       S.snoozeUntil = 0; save();
       ring(now);
-    } else if (S.enabled) {
+    } else if (S.enabled && !S.pc) {
       var t = nextAlarm(lastCheck);
       if (t && t <= now) {
         S.lastFired = t;
@@ -869,6 +911,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   $('btnOn').onclick = function () { S.enabled = !S.enabled; save(); render(); };
   $('btnLink').onclick = openLink;
   $('btnTest').onclick = openTest;
+  $('btnTestPc').onclick = openTest;
   $('btnSnooze').onclick = function () { S.snooze = S.snooze >= 15 ? 5 : S.snooze + 5; save(); render(); };
   $('btnFade').onclick = function () { S.fade = !S.fade; save(); render(); };
   $('btnNight').onclick = enterNight;
@@ -887,10 +930,33 @@ footer{margin-top:auto;display:flex;align-items:center}
   window.addEventListener('resize', function () { if ($('ytWrap').className === 'test') setYTMode('test'); });
 
   buildDays();
+  if (S.pc) {
+    document.body.classList.add('pcmode');
+    $('pcUrl').textContent = 'http://' + S.pc;
+    var qs = document.createElement('script');
+    qs.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+    qs.onload = function () {
+      try {
+        var qr = qrcode(0, 'M');
+        qr.addData('http://' + S.pc);
+        qr.make();
+        $('qr').innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
+      } catch (e) {}
+    };
+    document.head.appendChild(qs);
+  }
   render();
   focusDefault();
   tick();
   setInterval(tick, 1000);
+
+  // Ouverte par le PC à l'heure du réveil : on sonne tout de suite (une seule fois par lancement)
+  var ringParam = +param('ring');
+  if (ringParam && ringParam !== S.lastRing && Math.abs(Date.now() - ringParam) < 10 * 60000) {
+    S.lastRing = ringParam;
+    save();
+    ring(Date.now());
+  }
 
   // Aperçu des écrans pour le développement : index.html#preview=ring|night|link|test
   var pv = /preview=(\w+)/.exec(location.hash);
