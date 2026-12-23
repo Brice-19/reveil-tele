@@ -486,6 +486,11 @@ footer{margin-top:auto;display:flex;align-items:center}
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode, a = document.activeElement;
     unlockAudio();
+    // Touche pendant la sonnerie : si la télé avait bloqué le son de YouTube, on le relance.
+    if (screen === 'ring') {
+      ping('key', k + ' son=' + (soundMode || 'aucun') + ' audio=' + (actx ? actx.state : 'absent'));
+      if (S.tone && soundMode !== 'yt' && keyRetries < 2) { keyRetries++; stopSound(); ringSound(); }
+    }
 
     if (a && a.tagName === 'INPUT') {
       if (k === KEY.UP || k === KEY.DOWN) { e.preventDefault(); a.blur(); move(k === KEY.UP ? 'up' : 'down', a); }
@@ -664,6 +669,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     waGain.gain.value = vol / 100;
     waGain.connect(c.destination);
     var pattern = function () {
+      if (c.state !== 'running') return;   // son bloqué : on n'empile pas les bips
       var t0 = c.currentTime + 0.05;
       for (var i = 0; i < 4; i++) {
         var o = c.createOscillator(), g = c.createGain(), t = t0 + i * 0.25;
@@ -772,12 +778,22 @@ footer{margin-top:auto;display:flex;align-items:center}
     var vol = S.fade ? 35 : 100;
     $('ring').classList.add('novid');
     if (S.tone && apiLoaded()) {
-      playYT(S.tone, 'ring', vol, function () { $('ring').classList.remove('novid'); },
-        function () { $('ring').classList.add('novid'); playBeep(vol); startFade(); });
+      playYT(S.tone, 'ring', vol, function () { $('ring').classList.remove('novid'); ping('yt-ok'); },
+        function (code) {
+          $('ring').classList.add('novid'); playBeep(vol); startFade();
+          ping('yt-fail', code + ' audio=' + (actx ? actx.state : 'absent'));
+        });
     } else {
       playBeep(vol);
+      ping('beep', 'youtube=' + (apiLoaded() ? 'ok' : 'absent') + ' audio=' + (actx ? actx.state : 'absent'));
     }
     startFade();
+  }
+
+  // Compte rendu au PC (mode PC) : petite image demandée au serveur du PC.
+  function ping(e, d) {
+    if (!S.pc) return;
+    try { new Image().src = 'http://' + S.pc + '/ping?e=' + encodeURIComponent(e) + '&d=' + encodeURIComponent(d || '') + '&_=' + Date.now(); } catch (x) {}
   }
 
   // ---------- Test ----------
@@ -854,12 +870,14 @@ footer{margin-top:auto;display:flex;align-items:center}
   }
 
   // ---------- Sonnerie ----------
-  var ringStart = 0;
+  var ringStart = 0, keyRetries = 0;
   function ring(now) {
     stopEdit();
     closeOverlay(true);
     stopSound();
     ringStart = now;
+    keyRetries = 0;
+    ping('ring');
     show('ring');
     render();
     $('btnSnoozeNow').focus();
@@ -867,12 +885,14 @@ footer{margin-top:auto;display:flex;align-items:center}
   }
   function snoozeNow() {
     stopSound();
+    ping('snooze');
     S.snoozeUntil = Date.now() + S.snooze * 60000;
     save();
     show('night'); placeNightClock(); nightHint();
   }
   function stopRing(msg) {
     stopSound();
+    ping('stop');
     S.snoozeUntil = 0; save();
     show('home'); render(); focusDefault();
     toast(msg || 'Bonne journée !');
@@ -952,6 +972,7 @@ footer{margin-top:auto;display:flex;align-items:center}
 
   // Ouverte par le PC à l'heure du réveil : on sonne tout de suite (une seule fois par lancement)
   var ringParam = +param('ring');
+  ping('load', ringParam ? 'avec sonnerie' : '');
   if (ringParam && ringParam !== S.lastRing && Math.abs(Date.now() - ringParam) < 10 * 60000) {
     S.lastRing = ringParam;
     save();
