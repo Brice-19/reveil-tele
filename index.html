@@ -202,7 +202,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     <div id="linkErr" class="err"></div>
     <div class="row">
       <button id="linkOk" class="nav btn">Valider</button>
-      <button id="linkBeep" class="nav btn">Sonnerie intégrée</button>
+      <button id="linkBeep" class="nav btn">Alarme incendie</button>
       <button id="linkCancel" class="nav btn">Annuler</button>
     </div>
     <p class="small">Exemples : youtu.be/dQw4w9WgXcQ · youtube.com/watch?v=dQw4w9WgXcQ · dQw4w9WgXcQ · un lien de playlist marche aussi.</p>
@@ -238,7 +238,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   var MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
     'septembre', 'octobre', 'novembre', 'décembre'];
   var STORE = 'reveil.v2';
-  var DEFAULT_TONE = { type: 'video', id: '2I-42VEiX8A', title: "Alarme Incendie - Le SON de l'Alarme Incendie" };
+  var DEFAULT_TONE = { type: 'incendie', id: 'incendie', title: 'Alarme incendie' };
   var RING_MAX = 60 * 60000;   // la sonnerie s'arrête seule après 1 h
   var FADE_TIME = 30000;       // montée du volume sur 30 s
   var YT_TIMEOUT = 15000;      // sans lecture après 15 s : sonnerie de secours
@@ -269,6 +269,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     // Réglages envoyés par le PC dans l'adresse de l'appli
     var v = param('v');
     if (v === 'beep') d.tone = null;
+    else if (v === 'incendie') d.tone = DEFAULT_TONE;
     else {
       var q = parseYT(v);
       if (q && !(d.tone && d.tone.id === q.id && (d.tone.start || 0) === (q.start || 0))) d.tone = q;
@@ -300,7 +301,9 @@ footer{margin-top:auto;display:flex;align-items:center}
     while ((x = r.exec(m[1]))) t += +x[1] * (x[2] === 'h' ? 3600 : x[2] === 'm' ? 60 : 1);
     return t;
   }
+  function isYT(t) { return !!t && (t.type === 'video' || t.type === 'list'); }
   function toneUrl(t) {
+    if (!isYT(t)) return '';
     if (t.type === 'list') return 'https://www.youtube.com/playlist?list=' + t.id;
     return 'https://youtu.be/' + t.id + (t.start ? '?t=' + t.start : '');
   }
@@ -353,7 +356,8 @@ footer{margin-top:auto;display:flex;align-items:center}
     });
   }
   function toneLabel() {
-    if (!S.tone) return 'Sonnerie intégrée (bips)';
+    if (!S.tone) return 'Bips';
+    if (!isYT(S.tone)) return 'Alarme incendie (intégrée, sans pub)';
     var name = S.tone.title || (S.tone.type === 'list' ? 'Playlist' : 'Vidéo') + ' · ' + S.tone.id;
     return '<span class="yt">YouTube</span>' + escapeHtml(name);
   }
@@ -489,7 +493,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     // Touche pendant la sonnerie : si la télé avait bloqué le son de YouTube, on le relance.
     if (screen === 'ring') {
       ping('key', k + ' son=' + (soundMode || 'aucun') + ' audio=' + (actx ? actx.state : 'absent'));
-      if (S.tone && soundMode !== 'yt' && keyRetries < 2) { keyRetries++; stopSound(); ringSound(); }
+      if (isYT(S.tone) && soundMode !== 'yt' && keyRetries < 2) { keyRetries++; stopSound(); ringSound(); }
     }
 
     if (a && a.tagName === 'INPUT') {
@@ -576,7 +580,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   var cuedKey = '';
   function toneKey(t) { return t.type + ':' + t.id + ':' + (t.start || 0); }
   function cueTone(tone) {
-    if (!tone || !apiLoaded()) return;
+    if (!isYT(tone) || !apiLoaded()) return;
     withPlayer(function () {
       if (soundMode === 'yt') return;
       try {
@@ -653,14 +657,38 @@ footer{margin-top:auto;display:flex;align-items:center}
     if (c) c(code);
   }
 
-  var beep = null, audioUnlocked = false, beepErr = '';
-  var actx = null, waGain = null, waTimer = null;
+  var htmlAudio = {}, curHtml = null, audioUnlocked = false, beepErr = '';
+  var actx = null, waGain = null, waTimer = null, waNext = 0;
   function getCtx() {
     if (!actx) { var C = window.AudioContext || window.webkitAudioContext; if (C) { try { actx = new C(); } catch (e) {} } }
     return actx;
   }
-  // Bips générés directement (Web Audio) : pas de fichier ni de format à décoder.
-  function waStart(vol) {
+  // Sonnerie intégrée : alarme incendie, ou bips (secours quand YouTube ne marche pas)
+  function builtinKind() { return S.tone && S.tone.type === 'incendie' ? 'fire' : 'beep'; }
+  function waTone(c, f, t, d, type, amp) {
+    var o = c.createOscillator(), g = c.createGain();
+    o.type = type;
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(amp, t + 0.005);
+    g.gain.setValueAtTime(amp, t + d - 0.01);
+    g.gain.linearRampToValueAtTime(0, t + d);
+    o.connect(g); g.connect(waGain);
+    o.start(t); o.stop(t + d + 0.01);
+  }
+  // Place un cycle de son à l'instant t (horloge audio) et renvoie sa durée
+  function scheduleCycle(c, kind, t) {
+    if (kind === 'fire') {
+      // Signal d'évacuation incendie (NF S 32-001) : 554 Hz pendant 0,1 s puis 440 Hz pendant 0,4 s
+      waTone(c, 554, t, 0.1, 'square', 0.22);
+      waTone(c, 440, t + 0.1, 0.4, 'square', 0.22);
+      return 0.5;
+    }
+    for (var i = 0; i < 4; i++) waTone(c, i % 2 ? 1046.5 : 880, t + i * 0.25, 0.15, 'sine', 0.6);
+    return 2.0;
+  }
+  // Sons générés directement (Web Audio) : pas de fichier, pas d'Internet, démarrage immédiat.
+  function waStart(vol, kind) {
     var c = getCtx();
     if (!c) return false;
     try { if (c.resume) c.resume(); } catch (e) {}
@@ -668,49 +696,50 @@ footer{margin-top:auto;display:flex;align-items:center}
     waGain = c.createGain();
     waGain.gain.value = vol / 100;
     waGain.connect(c.destination);
-    var pattern = function () {
-      if (c.state !== 'running') return;   // son bloqué : on n'empile pas les bips
-      var t0 = c.currentTime + 0.05;
-      for (var i = 0; i < 4; i++) {
-        var o = c.createOscillator(), g = c.createGain(), t = t0 + i * 0.25;
-        o.frequency.value = i % 2 ? 1046.5 : 880;
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(0.6, t + 0.01);
-        g.gain.setValueAtTime(0.6, t + 0.13);
-        g.gain.linearRampToValueAtTime(0, t + 0.15);
-        o.connect(g); g.connect(waGain);
-        o.start(t); o.stop(t + 0.16);
-      }
+    waNext = 0;
+    var pump = function () {
+      if (c.state !== 'running') { waNext = 0; return; }   // son bloqué : on n'empile rien
+      if (curHtml && !curHtml.paused) curHtml.pause();     // le fichier de secours n'est plus utile
+      if (waNext < c.currentTime) waNext = c.currentTime + 0.05;
+      while (waNext < c.currentTime + 0.6) waNext += scheduleCycle(c, kind, waNext);
     };
-    pattern();
-    waTimer = setInterval(pattern, 2000);
+    pump();
+    waTimer = setInterval(pump, 150);
     return true;
   }
   function waStop() {
     clearInterval(waTimer); waTimer = null;
     if (waGain) { try { waGain.disconnect(); } catch (e) {} waGain = null; }
   }
-  function makeBeepUrl() {
-    var sr = 22050, n = Math.floor(sr * 2), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  // Même son en fichier WAV, pour les télés où le Web Audio reste bloqué
+  function makeWavUrl(kind) {
+    var sr = 22050, n = sr * 2, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
     function w(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
     w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
     v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
     v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
     w(36, 'data'); v.setUint32(40, n * 2, true);
     for (var i = 0; i < n; i++) {
-      var t = i / sr, k = Math.floor(t / 0.25), tt = t % 0.25, s = 0;
-      if (k < 4 && tt < 0.15) {
-        var env = Math.min(1, tt / 0.01) * Math.min(1, (0.15 - tt) / 0.02);
-        var f = k % 2 ? 1046.5 : 880;
-        s = env * 0.55 * (Math.sin(2 * Math.PI * f * t) + 0.3 * Math.sin(4 * Math.PI * f * t));
+      var t = i / sr, s = 0;
+      if (kind === 'fire') {
+        var ph = t % 0.5, f = ph < 0.1 ? 554 : 440;
+        var edge = ph < 0.1 ? Math.min(ph, 0.1 - ph) : Math.min(ph - 0.1, 0.5 - ph);
+        s = Math.min(1, edge / 0.005) * 0.3 * (Math.sin(2 * Math.PI * f * t) >= 0 ? 1 : -1);
+      } else {
+        var k = Math.floor(t / 0.25), tt = t % 0.25;
+        if (k < 4 && tt < 0.15) {
+          var env = Math.min(1, tt / 0.01) * Math.min(1, (0.15 - tt) / 0.02);
+          var fb = k % 2 ? 1046.5 : 880;
+          s = env * 0.55 * (Math.sin(2 * Math.PI * fb * t) + 0.3 * Math.sin(4 * Math.PI * fb * t));
+        }
       }
       v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true);
     }
     return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
   }
-  function getBeep() {
-    if (!beep) { beep = new Audio(makeBeepUrl()); beep.loop = true; }
-    return beep;
+  function getHtml(kind) {
+    if (!htmlAudio[kind]) { htmlAudio[kind] = new Audio(makeWavUrl(kind)); htmlAudio[kind].loop = true; }
+    return htmlAudio[kind];
   }
   // Le navigateur n'autorise le son qu'après une touche : on « déverrouille » l'audio dès la première.
   function unlockAudio() {
@@ -719,25 +748,27 @@ footer{margin-top:auto;display:flex;align-items:center}
     if (audioUnlocked) return;
     audioUnlocked = true;
     try {
-      var a = getBeep();
+      var a = getHtml('beep');
       a.volume = 0;
       var p = a.play();
-      var done = function () { if (soundMode !== 'beep') { a.pause(); a.currentTime = 0; } };
+      var done = function () { if (curHtml !== a) { a.pause(); a.currentTime = 0; } };
       if (p && p.then) p.then(done, function () { audioUnlocked = false; }); else done();
     } catch (e) { audioUnlocked = false; }
   }
-  function playBeep(vol) {
+  function playBeep(vol, kind) {
+    kind = kind || builtinKind();
     soundMode = 'beep';
     beepErr = '';
-    if (waStart(vol)) {
-      // Si le Web Audio reste bloqué, on passe par un fichier son classique.
-      setTimeout(function () { if (soundMode === 'beep' && actx && actx.state !== 'running') htmlBeep(vol); }, 400);
+    if (waStart(vol, kind)) {
+      // Si le Web Audio reste bloqué, on passe par le fichier son.
+      setTimeout(function () { if (soundMode === 'beep' && actx && actx.state !== 'running') htmlBeep(vol, kind); }, 400);
     } else {
-      htmlBeep(vol);
+      htmlBeep(vol, kind);
     }
   }
-  function htmlBeep(vol) {
-    var a = getBeep();
+  function htmlBeep(vol, kind) {
+    var a = getHtml(kind);
+    curHtml = a;
     a.currentTime = 0;
     a.volume = vol / 100;
     var p = a.play();
@@ -745,7 +776,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   }
   function setVolume(v) {
     if (soundMode === 'yt' && yt && ytReady) { try { yt.setVolume(v); } catch (e) {} }
-    else if (soundMode === 'beep') { getBeep().volume = v / 100; if (waGain) waGain.gain.value = v / 100; }
+    else if (soundMode === 'beep') { if (curHtml) curHtml.volume = v / 100; if (waGain) waGain.gain.value = v / 100; }
   }
   function startFade() {
     clearInterval(fadeTimer);
@@ -765,7 +796,8 @@ footer{margin-top:auto;display:flex;align-items:center}
     ytOk = ytFail = null;
     try { if (yt && ytReady) yt.stopVideo(); } catch (e) {}
     setYTMode('hidden');
-    if (beep) { beep.pause(); beep.currentTime = 0; }
+    for (var k in htmlAudio) { htmlAudio[k].pause(); htmlAudio[k].currentTime = 0; }
+    curHtml = null;
     clearTimeout(soundRetry);
     soundMode = null;
     cueTone(S.tone);
@@ -774,10 +806,10 @@ footer{margin-top:auto;display:flex;align-items:center}
   function ringSound() {
     clearTimeout(soundRetry);
     // Ouverte par le PC, l'appli vient de démarrer : on laisse quelques secondes à YouTube pour se charger.
-    if (S.tone && !apiLoaded() && Date.now() - ringStart < 8000) { soundRetry = setTimeout(ringSound, 300); return; }
+    if (isYT(S.tone) && !apiLoaded() && Date.now() - ringStart < 8000) { soundRetry = setTimeout(ringSound, 300); return; }
     var vol = S.fade ? 35 : 100;
     $('ring').classList.add('novid');
-    if (S.tone && apiLoaded()) {
+    if (isYT(S.tone) && apiLoaded()) {
       playYT(S.tone, 'ring', vol, function () { $('ring').classList.remove('novid'); ping('yt-ok'); },
         function (code) {
           $('ring').classList.add('novid'); playBeep(vol); startFade();
@@ -817,8 +849,8 @@ footer{margin-top:auto;display:flex;align-items:center}
   function openTest() {
     openOverlay('test');
     $('testStop').focus();
-    if (!S.tone) {
-      $('testMsg').textContent = 'Sonnerie intégrée.';
+    if (!isYT(S.tone)) {
+      $('testMsg').textContent = S.tone ? 'Alarme incendie intégrée.' : 'Bips.';
       playBeep(80);
       return;
     }
@@ -936,13 +968,13 @@ footer{margin-top:auto;display:flex;align-items:center}
   $('btnFade').onclick = function () { S.fade = !S.fade; save(); render(); };
   $('btnNight').onclick = enterNight;
   $('linkOk').onclick = validateLink;
-  $('linkBeep').onclick = function () { S.tone = null; save(); render(); closeOverlay(); toast('Sonnerie intégrée choisie'); };
+  $('linkBeep').onclick = function () { S.tone = DEFAULT_TONE; save(); render(); closeOverlay(); toast('Alarme incendie choisie'); };
   $('linkCancel').onclick = function () { closeOverlay(); };
   $('testStop').onclick = function () { closeOverlay(); };
   $('testBeep').onclick = function () {
     stopSound();
     $('testMsg').textContent = "Bip de secours : tu dois l'entendre.";
-    playBeep(80);
+    playBeep(80, 'beep');
   };
   $('btnSnoozeNow').onclick = snoozeNow;
   $('btnStop').onclick = function () { stopRing(); };
