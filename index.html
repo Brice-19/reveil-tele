@@ -73,7 +73,8 @@ footer{margin-top:auto;display:flex;align-items:center}
 #inLink:focus{border-color:var(--focus)}
 .err{color:var(--err);font-size:1.6rem;min-height:2.2rem;margin:.8rem 0}
 #testScreen{height:24.75rem;background:#000;border-radius:1rem;margin-bottom:1.6rem}
-#testMsg{font-size:1.8rem;min-height:2.4rem;margin-bottom:1.6rem}
+#testMsg{font-size:1.8rem;min-height:2.4rem;margin-bottom:.8rem}
+.diag{font-size:1.3rem;color:var(--dim);font-family:Consolas,monospace;min-height:1.8rem;margin-bottom:1.4rem}
 
 /* Lecteur YouTube : une seule instance, déplacée selon l'écran */
 #ytWrap{position:fixed;overflow:hidden;background:#000}
@@ -185,7 +186,11 @@ footer{margin-top:auto;display:flex;align-items:center}
     <h2>Test de la sonnerie</h2>
     <div id="testScreen"></div>
     <div id="testMsg"></div>
-    <button id="testStop" class="nav btn">Arrêter le test</button>
+    <div id="testDiag" class="diag"></div>
+    <div class="row">
+      <button id="testStop" class="nav btn">Arrêter le test</button>
+      <button id="testBeep" class="nav btn">Tester le bip</button>
+    </div>
   </div>
 </div>
 
@@ -204,7 +209,8 @@ footer{margin-top:auto;display:flex;align-items:center}
   var DAY_LONG = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
     'septembre', 'octobre', 'novembre', 'décembre'];
-  var STORE = 'reveil.v1';
+  var STORE = 'reveil.v2';
+  var DEFAULT_TONE = { type: 'video', id: '2I-42VEiX8A', title: "Alarme Incendie - Le SON de l'Alarme Incendie" };
   var RING_MAX = 60 * 60000;   // la sonnerie s'arrête seule après 1 h
   var FADE_TIME = 60000;       // montée du volume sur 1 min
   var YT_TIMEOUT = 15000;      // sans lecture après 15 s : sonnerie de secours
@@ -214,7 +220,7 @@ footer{margin-top:auto;display:flex;align-items:center}
 
   // ---------- Réglages ----------
   function defaults() {
-    return { h: 7, m: 0, days: [1, 2, 3, 4, 5], enabled: true, tone: null,
+    return { h: 7, m: 0, days: [1, 2, 3, 4, 5], enabled: true, tone: DEFAULT_TONE,
       snooze: 5, fade: true, lastFired: 0, snoozeUntil: 0 };
   }
   function param(name) {
@@ -225,9 +231,15 @@ footer{margin-top:auto;display:flex;align-items:center}
     var d = defaults();
     try {
       var o = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (!o) {
+        // Réglages de la première version : on garde tout sauf la sonnerie (nouvelle sonnerie par défaut).
+        o = JSON.parse(localStorage.getItem('reveil.v1') || 'null');
+        if (o) delete o.tone;
+      }
       if (o) for (var k in d) if (o.hasOwnProperty(k)) d[k] = o[k];
     } catch (e) {}
-    if (!d.tone) d.tone = parseYT(param('v'));
+    var q = parseYT(param('v'));
+    if (q) d.tone = q;
     return d;
   }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} }
@@ -501,7 +513,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   }
 
   // ---------- Son : lecteur YouTube + sonnerie de secours ----------
-  var yt = null, ytReady = false, ytState = -2, ytPending = null, ytFail = null, ytOk = null, ytTimer = null;
+  var yt = null, ytReady = false, ytState = -2, ytPending = null, ytFail = null, ytOk = null, ytTimer = null, muteTimer = null;
   var soundMode = null, fadeTimer = null, fadeStart = 0;
 
   window.onYouTubeIframeAPIReady = function () {};
@@ -530,7 +542,15 @@ footer{margin-top:auto;display:flex;align-items:center}
           ytState = e.data;
           if (e.data === 1) {
             clearTimeout(ytTimer);
-            if (ytOk) { var c = ytOk; ytOk = null; c(); }
+            // Certaines télés lancent la vidéo sans le son : on le remet, puis on vérifie.
+            try { yt.unMute(); } catch (x) {}
+            clearTimeout(muteTimer);
+            muteTimer = setTimeout(function () {
+              var muted = false;
+              try { muted = yt.isMuted(); } catch (x) {}
+              if (muted && soundMode === 'yt') { failYT('muted'); return; }
+              if (ytOk) { var c = ytOk; ytOk = null; c(); }
+            }, 1500);
           } else if (e.data === 0 && soundMode === 'yt') {
             if (S.tone && S.tone.type === 'list') yt.playVideoAt(0);
             else { yt.seekTo(0, true); yt.playVideo(); }
@@ -554,6 +574,7 @@ footer{margin-top:auto;display:flex;align-items:center}
   }
   function failYT(code) {
     clearTimeout(ytTimer);
+    clearTimeout(muteTimer);
     var c = ytFail; ytFail = null; ytOk = null;
     try { if (yt && ytReady) yt.stopVideo(); } catch (e) {}
     setYTMode('hidden');
@@ -561,7 +582,42 @@ footer{margin-top:auto;display:flex;align-items:center}
     if (c) c(code);
   }
 
-  var beep = null, audioUnlocked = false;
+  var beep = null, audioUnlocked = false, beepErr = '';
+  var actx = null, waGain = null, waTimer = null;
+  function getCtx() {
+    if (!actx) { var C = window.AudioContext || window.webkitAudioContext; if (C) { try { actx = new C(); } catch (e) {} } }
+    return actx;
+  }
+  // Bips générés directement (Web Audio) : pas de fichier ni de format à décoder.
+  function waStart(vol) {
+    var c = getCtx();
+    if (!c) return false;
+    try { if (c.resume) c.resume(); } catch (e) {}
+    waStop();
+    waGain = c.createGain();
+    waGain.gain.value = vol / 100;
+    waGain.connect(c.destination);
+    var pattern = function () {
+      var t0 = c.currentTime + 0.05;
+      for (var i = 0; i < 4; i++) {
+        var o = c.createOscillator(), g = c.createGain(), t = t0 + i * 0.25;
+        o.frequency.value = i % 2 ? 1046.5 : 880;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.6, t + 0.01);
+        g.gain.setValueAtTime(0.6, t + 0.13);
+        g.gain.linearRampToValueAtTime(0, t + 0.15);
+        o.connect(g); g.connect(waGain);
+        o.start(t); o.stop(t + 0.16);
+      }
+    };
+    pattern();
+    waTimer = setInterval(pattern, 2000);
+    return true;
+  }
+  function waStop() {
+    clearInterval(waTimer); waTimer = null;
+    if (waGain) { try { waGain.disconnect(); } catch (e) {} waGain = null; }
+  }
   function makeBeepUrl() {
     var sr = 22050, n = Math.floor(sr * 2), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
     function w(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
@@ -586,6 +642,8 @@ footer{margin-top:auto;display:flex;align-items:center}
   }
   // Le navigateur n'autorise le son qu'après une touche : on « déverrouille » l'audio dès la première.
   function unlockAudio() {
+    var c = getCtx();
+    if (c && c.state !== 'running' && c.resume) { try { c.resume(); } catch (e) {} }
     if (audioUnlocked) return;
     audioUnlocked = true;
     try {
@@ -598,15 +656,24 @@ footer{margin-top:auto;display:flex;align-items:center}
   }
   function playBeep(vol) {
     soundMode = 'beep';
+    beepErr = '';
+    if (waStart(vol)) {
+      // Si le Web Audio reste bloqué, on passe par un fichier son classique.
+      setTimeout(function () { if (soundMode === 'beep' && actx && actx.state !== 'running') htmlBeep(vol); }, 400);
+    } else {
+      htmlBeep(vol);
+    }
+  }
+  function htmlBeep(vol) {
     var a = getBeep();
     a.currentTime = 0;
     a.volume = vol / 100;
     var p = a.play();
-    if (p && p.catch) p.catch(function () {});
+    if (p && p.catch) p.catch(function (e) { beepErr = 'fichier son bloqué (' + (e && e.name) + ')'; });
   }
   function setVolume(v) {
     if (soundMode === 'yt' && yt && ytReady) { try { yt.setVolume(v); } catch (e) {} }
-    else if (soundMode === 'beep') getBeep().volume = v / 100;
+    else if (soundMode === 'beep') { getBeep().volume = v / 100; if (waGain) waGain.gain.value = v / 100; }
   }
   function startFade() {
     clearInterval(fadeTimer);
@@ -621,6 +688,8 @@ footer{margin-top:auto;display:flex;align-items:center}
   function stopSound() {
     clearInterval(fadeTimer);
     clearTimeout(ytTimer);
+    clearTimeout(muteTimer);
+    waStop();
     ytOk = ytFail = null;
     try { if (yt && ytReady) yt.stopVideo(); } catch (e) {}
     setYTMode('hidden');
@@ -646,8 +715,17 @@ footer{margin-top:auto;display:flex;align-items:center}
     100: 'Vidéo introuvable ou privée.',
     101: 'Le propriétaire de cette vidéo interdit sa lecture hors de YouTube. Choisis-en une autre.',
     150: 'Le propriétaire de cette vidéo interdit sa lecture hors de YouTube. Choisis-en une autre.',
-    timeout: 'La vidéo ne démarre pas (connexion Internet ?). La sonnerie de secours sonnera à la place.'
+    timeout: 'La vidéo ne démarre pas (connexion Internet ?). La sonnerie de secours sonnera à la place.',
+    muted: 'La vidéo joue mais la télé lui coupe le son. Le bip de secours sonnera à la place : appuie sur « Tester le bip ».'
   };
+  var STATE_FR = { '-2': 'aucun', '-1': 'pas démarré', '0': 'terminé', '1': 'lecture', '2': 'pause', '3': 'chargement', '5': 'prêt' };
+  function diag() {
+    var m = '?', v = '?';
+    try { m = yt.isMuted() ? 'oui' : 'non'; v = yt.getVolume(); } catch (e) {}
+    return 'YouTube : ' + (STATE_FR[ytState] || ytState) + ' · muet : ' + m + ' · vol : ' + v +
+      '   |   audio : ' + (actx ? actx.state : 'absent') + (beepErr ? ' · ' + beepErr : '') +
+      '   |   son : ' + (soundMode || 'aucun');
+  }
   function openTest() {
     openOverlay('test');
     $('testStop').focus();
@@ -735,6 +813,7 @@ footer{margin-top:auto;display:flex;align-items:center}
     var now = Date.now();
     updateClocks(now);
     var minute = Math.floor(now / 60000);
+    if (overlay === 'test') $('testDiag').textContent = diag();
     if (minute !== lastMinute) { lastMinute = minute; if (screen === 'night') placeNightClock(); }
 
     if (screen === 'ring') {
@@ -767,6 +846,11 @@ footer{margin-top:auto;display:flex;align-items:center}
   $('linkBeep').onclick = function () { S.tone = null; save(); render(); closeOverlay(); toast('Sonnerie intégrée choisie'); };
   $('linkCancel').onclick = function () { closeOverlay(); };
   $('testStop').onclick = function () { closeOverlay(); };
+  $('testBeep').onclick = function () {
+    stopSound();
+    $('testMsg').textContent = "Bip de secours : tu dois l'entendre.";
+    playBeep(80);
+  };
   $('btnSnoozeNow').onclick = snoozeNow;
   $('btnStop').onclick = function () { stopRing(); };
   $('night').onclick = function () { nightKey(hintOn ? KEY.OK : 0); };
